@@ -4,18 +4,17 @@ import shutil
 import tempfile
 import unittest
 
-from main import (
+from dirval.core import (
     generate_directory_hash,
-    create_stemp_file,
+    create_stamp_file,
     validate,
+    STAMP_FILENAME,
 )
 
 
 class TestDirectoryValidator(unittest.TestCase):
     def setUp(self):
-        # Fresh temporary directory for each test
         self.tmpdir = tempfile.mkdtemp(prefix="dirval_test_")
-        # Create example directory structure
         os.makedirs(os.path.join(self.tmpdir, "subdir"), exist_ok=True)
         with open(os.path.join(self.tmpdir, "a.txt"), "w") as f:
             f.write("hello\n")
@@ -24,8 +23,6 @@ class TestDirectoryValidator(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
-
-    # --- generate_directory_hash ---
 
     def test_generate_hash_consistency(self):
         h1 = generate_directory_hash(self.tmpdir)
@@ -38,31 +35,24 @@ class TestDirectoryValidator(unittest.TestCase):
         h = generate_directory_hash(missing)
         self.assertEqual(h, -1)
 
-    # --- create_stemp_file + validate ---
-
     def test_stamp_creation_and_successful_validation(self):
-        # Create stamp
-        create_stemp_file(self.tmpdir)
+        create_stamp_file(self.tmpdir)
 
-        # Stamp file exists?
-        stamp_path = os.path.join(self.tmpdir, "directory_stemp.json")
+        stamp_path = os.path.join(self.tmpdir, STAMP_FILENAME)
         self.assertTrue(os.path.exists(stamp_path))
 
-        # Stamp JSON readable?
         with open(stamp_path, "r") as f:
             data = json.load(f)
         self.assertIn("hash", data)
         self.assertIn("date", data)
 
-        # validate() should exit with code 0
         with self.assertRaises(SystemExit) as cm:
             validate(self.tmpdir)
         self.assertEqual(cm.exception.code, 0)
 
     def test_validation_fails_when_changed(self):
-        create_stemp_file(self.tmpdir)
+        create_stamp_file(self.tmpdir)
 
-        # Modify directory (add new file)
         with open(os.path.join(self.tmpdir, "new_file.txt"), "w") as f:
             f.write("change\n")
 
@@ -71,32 +61,48 @@ class TestDirectoryValidator(unittest.TestCase):
         self.assertEqual(cm.exception.code, 1, "Validation should fail after changes")
 
     def test_stamp_exists_exits_with_code_2(self):
-        create_stemp_file(self.tmpdir)
-        # Second attempt should exit with code 2
+        create_stamp_file(self.tmpdir)
         with self.assertRaises(SystemExit) as cm:
-            create_stemp_file(self.tmpdir)
+            create_stamp_file(self.tmpdir)
         self.assertEqual(cm.exception.code, 2)
 
     def test_missing_stamp_exits_with_code_3(self):
-        # Without a stamp file -> validate should exit with code 3
         with self.assertRaises(SystemExit) as cm:
             validate(self.tmpdir)
         self.assertEqual(cm.exception.code, 3)
 
     def test_hash_ignores_stamp_file(self):
-        # Hash before creating stamp
         before = generate_directory_hash(self.tmpdir)
-
-        # Create stamp
-        create_stemp_file(self.tmpdir)
-
-        # Hash after creating stamp (should ignore the stamp file)
+        create_stamp_file(self.tmpdir)
         after = generate_directory_hash(self.tmpdir)
-        self.assertEqual(
-            before, after,
-            "Hash must not change after creating the stamp file in the directory root",
-        )
+        self.assertEqual(before, after, "Hash must not change after creating the stamp file")
 
+    def test_stamp_nonexistent_directory_exits_with_code_3(self):
+        missing = os.path.join(self.tmpdir, "does_not_exist")
+        with self.assertRaises(SystemExit) as cm:
+            create_stamp_file(missing)
+        self.assertEqual(cm.exception.code, 3)
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    def test_stamp_path_is_file_exits_with_code_3(self):
+        file_path = os.path.join(self.tmpdir, "somefile.txt")
+        with open(file_path, "w") as f:
+            f.write("not a directory\n")
+
+        with self.assertRaises(SystemExit) as cm:
+            create_stamp_file(file_path)
+        self.assertEqual(cm.exception.code, 3)
+
+    def test_validate_nonexistent_directory_exits_with_code_3(self):
+        missing = os.path.join(self.tmpdir, "does_not_exist")
+        with self.assertRaises(SystemExit) as cm:
+            validate(missing)
+        self.assertEqual(cm.exception.code, 3)
+
+    def test_validate_path_is_file_exits_with_code_3(self):
+        file_path = os.path.join(self.tmpdir, "somefile.txt")
+        with open(file_path, "w") as f:
+            f.write("not a directory\n")
+
+        with self.assertRaises(SystemExit) as cm:
+            validate(file_path)
+        self.assertEqual(cm.exception.code, 3)

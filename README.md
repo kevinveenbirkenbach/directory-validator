@@ -4,13 +4,13 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![GitHub stars](https://img.shields.io/github/stars/kevinveenbirkenbach/directory-validator.svg?style=social)](https://github.com/kevinveenbirkenbach/directory-validator/stargazers)
 
-Directory Validator is a Python utility that creates and verifies a unique hash stamp for an entire directory. This stamp, saved as a JSON file, represents the directory’s structure and content (excluding the stamp file itself), allowing you to quickly detect any changes.
+Directory Validator is a Python utility that creates and verifies a unique hash stamp for a directory. This stamp, saved as a JSON file, represents the directory’s structure (relative paths, excluding the stamp file itself), allowing you to quickly detect changes in the directory layout.
 
 ## 🛠 Features
 
-- **Stamp Creation:** Generate a unique SHA-256 hash for all files and subdirectories.
+- **Stamp Creation:** Generate a deterministic SHA-256 hash from all relative paths (files and subdirectories).
 - **Validation:** Recalculate the hash to determine if any files or directories have changed.
-- **Exclusion Handling:** Automatically ignores the stamp file and hidden folders like `.git`.
+- **Exclusion Handling:** Automatically ignores the stamp file (`directory_stemp.json`) in the directory root.
 - **Simple CLI Interface:** Easily create or validate stamps via command-line options.
 
 ## 📥 Installation
@@ -43,7 +43,7 @@ dirval <path_to_directory> --validate
 
 ## 📖 How It Works
 
-- The script recursively walks through the given directory and collects all file and subdirectory paths (ignoring the stamp file and hidden directories like `.git`).
+- The script recursively walks through the given directory and collects all file and subdirectory paths (ignoring the stamp file in the directory root).
 - It sorts the collected paths and computes a cumulative SHA-256 hash.
 - The resulting hash, along with the current date and time, is saved in a JSON file (`directory_stemp.json`) within the directory.
 - For validation, the script recalculates the current hash and compares it with the stored hash to detect any changes.

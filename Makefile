@@ -7,10 +7,14 @@ help:
 
 test:
 	@echo ">> Running tests"
-	@python3 -m unittest -v test.py
+	@PYTHONPATH=src python3 -m unittest -v
 
 install:
 	@echo ">> Installation instructions:"
-	@echo "   This software can be installed with pkgmgr:"
+	@echo "   Local install (editable):"
+	@echo "     python3 -m pip install -e ."
+	@echo "   Then run:"
+	@echo "     dirval --help"
+	@echo ""
+	@echo "   Or install via pkgmgr (if available in your ecosystem):"
 	@echo "     pkgmgr install dirval"
-	@echo "   See project: https://github.com/kevinveenbirkenbach/package-manager"
