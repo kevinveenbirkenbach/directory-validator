@@ -1,3 +1,8 @@
+## [1.1.2] - 2025-12-13
+
+* * Fix stable tag detection for annotated tags in PyPI publish workflow
+
+
 ## [1.1.1] - 2025-12-13
 
 * * Fix PyPI publish workflow trigger to run after successful `Tests` workflow

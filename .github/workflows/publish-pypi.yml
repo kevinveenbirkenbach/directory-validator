@@ -36,9 +36,11 @@ jobs:
             echo "stable tag not found -> skipping."
             exit 1
           fi
-          stable_sha="$(git rev-parse stable)"
-          head_sha="${{ github.event.workflow_run.head_sha }}"
-          if [[ "$stable_sha" != "$head_sha" ]]; then
+          # Peel tags to the underlying commit (handles annotated tags)
+          stable_commit="$(git rev-parse stable^{commit})"
+          head_commit="$(git rev-parse HEAD)"
+
+          if [[ "$stable_commit" != "$head_commit" ]]; then
             echo "Not a stable commit -> skipping."
             exit 1
           fi
