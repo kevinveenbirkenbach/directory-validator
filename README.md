@@ -21,22 +21,43 @@ Directory Validator is a Python utility that creates and verifies a unique hash 
 
 ## 📥 Installation
 
-Install Directory Validator via [Kevin's Package Manager](https://github.com/kevinveenbirkenbach/package-manager) under the alias `dirval`:
+Install Directory Validator directly from **PyPI**:
 
 ```bash
-package-manager install dirval
+pip install dirval
 ```
 
-This installs Directory Validator globally so you can run `dirval` in your terminal. 🚀
+For a user-local installation (recommended if you don’t use virtual environments):
+
+```bash
+pip install --user dirval
+```
+
+For development or editable installs:
+
+```bash
+git clone https://github.com/kevinveenbirkenbach/directory-validator.git
+cd directory-validator
+pip install -e .
+```
+
+After installation, the `dirval` command will be available in your shell.
 
 ## 🚀 Usage
 
 ### Create a Directory Stamp
 
-Generate a stamp (hash and timestamp) for a directory. The stamp is saved as `directory_stemp.json` inside the directory.
+Generate a stamp (hash and timestamp) for a directory.
+The stamp is saved as `directory_stemp.json` inside the directory.
 
 ```bash
 dirval <path_to_directory> --stamp
+```
+
+Example:
+
+```bash
+dirval ./my-folder --stamp
 ```
 
 ### Validate a Directory
@@ -47,12 +68,26 @@ Compare the current directory state against the stored stamp to check for any mo
 dirval <path_to_directory> --validate
 ```
 
+Example:
+
+```bash
+dirval ./my-folder --validate
+```
+
+Exit codes:
+
+* `0` → directory matches the stored stamp
+* `1` → directory has changed
+* `3` → directory or stamp file not found
+
 ## 📖 How It Works
 
-- The script recursively walks through the given directory and collects all file and subdirectory paths (ignoring the stamp file in the directory root).
-- It sorts the collected paths and computes a cumulative SHA-256 hash.
-- The resulting hash, along with the current date and time, is saved in a JSON file (`directory_stemp.json`) within the directory.
-- For validation, the script recalculates the current hash and compares it with the stored hash to detect any changes.
+* The tool recursively walks through the given directory and collects all file and subdirectory paths.
+* The stamp file (`directory_stemp.json`) in the directory root is ignored automatically.
+* All collected relative paths are sorted deterministically.
+* A cumulative SHA-256 hash is generated from those paths.
+* The hash and a timestamp are stored in `directory_stemp.json`.
+* During validation, the hash is recalculated and compared against the stored value.
 
 ## 🧑‍💻 Author
 

@@ -1,3 +1,8 @@
+## [1.1.3] - 2025-12-13
+
+* * Update README to use PyPI-based installation and remove package-manager references
+
+
 ## [1.1.2] - 2025-12-13
 
 * * Fix stable tag detection for annotated tags in PyPI publish workflow
