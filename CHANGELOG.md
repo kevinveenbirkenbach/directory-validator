@@ -1,3 +1,18 @@
+## [1.1.0] - 2025-12-13
+
+* *** CI / Release ***
+ 
+* Add automated **stable-tag promotion** after successful test runs
+* Introduce **PyPI publishing workflow** restricted to verified `stable` releases
+* Enforce SemVer tags (`vX.Y.Z`) and use **PyPI Trusted Publishing (OIDC)**
+
+*** Documentation ***
+
+* Add **PyPI version** and **supported Python versions** badges
+* Add **CI test status** badge
+* Improve README header layout and project visibility
+
+
 ## [1.0.0] - 2025-12-13
 
 * * Generate a deterministic hash representing a directory’s structure
