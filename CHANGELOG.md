@@ -1,3 +1,8 @@
+## [1.1.4] - 2025-12-13
+
+* Removed main.py because it's managed by the python package
+
+
 ## [1.1.3] - 2025-12-13
 
 * * Update README to use PyPI-based installation and remove package-manager references
