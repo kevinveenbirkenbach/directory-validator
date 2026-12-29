@@ -1,8 +1,11 @@
+import contextlib
+import hashlib
 import os
 import json
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from dirval.core import (
     generate_directory_hash,
@@ -59,6 +62,104 @@ class TestDirectoryValidator(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             validate(self.tmpdir)
         self.assertEqual(cm.exception.code, 1, "Validation should fail after changes")
+
+    def exit_code_of_validate(self):
+        with self.assertRaises(SystemExit) as cm:
+            validate(self.tmpdir)
+        return cm.exception.code
+
+    def write_stamp(self, text):
+        with open(os.path.join(self.tmpdir, STAMP_FILENAME), "w") as f:
+            f.write(text)
+
+    def test_validation_fails_when_a_file_was_emptied(self):
+        create_stamp_file(self.tmpdir)
+        open(os.path.join(self.tmpdir, "a.txt"), "w").close()
+        self.assertEqual(self.exit_code_of_validate(), 1)
+
+    def test_validation_fails_when_a_link_points_elsewhere(self):
+        link = os.path.join(self.tmpdir, "link")
+        os.symlink("a.txt", link)
+        create_stamp_file(self.tmpdir)
+        self.assertEqual(self.exit_code_of_validate(), 0)
+        os.remove(link)
+        os.symlink("subdir", link)
+        self.assertEqual(self.exit_code_of_validate(), 1)
+
+    def test_a_dangling_link_and_a_pipe_can_be_stamped(self):
+        os.symlink("nowhere", os.path.join(self.tmpdir, "dangling"))
+        os.mkfifo(os.path.join(self.tmpdir, "pipe"))
+        create_stamp_file(self.tmpdir)
+        self.assertEqual(self.exit_code_of_validate(), 0)
+
+    def test_a_stamp_without_content_hash_covers_the_names_only(self):
+        create_stamp_file(self.tmpdir)
+        self.write_stamp(json.dumps({"hash": generate_directory_hash(self.tmpdir), "date": "2026-01-16"}))
+        with mock.patch("dirval.core.generate_content_hash", side_effect=AssertionError("content was read")):
+            self.assertEqual(self.exit_code_of_validate(), 0)
+
+    def test_the_entry_hash_still_covers_the_sorted_names(self):
+        create_stamp_file(self.tmpdir)
+        with open(os.path.join(self.tmpdir, STAMP_FILENAME)) as f:
+            self.assertEqual(json.load(f)["hash"], hashlib.sha256(b"a.txtsubdirsubdir/b.txt").hexdigest())
+
+    def test_a_file_that_holds_no_stamp_exits_with_code_3(self):
+        create_stamp_file(self.tmpdir)
+        for text in (
+            "", "{", "[]", "null", "{}",
+            '{"hash": null}', '{"hash": ""}', '{"hash": 5}', '{"hash": "a"}',
+            json.dumps({"hash": 64 * "a", "content_hash": None}), json.dumps({"hash": 64 * "a", "content_hash": "a"}),
+        ):
+            with self.subTest(text=text):
+                self.write_stamp(text)
+                self.assertEqual(self.exit_code_of_validate(), 3)
+
+    def test_a_directory_that_cannot_be_read_exits_with_code_4(self):
+        create_stamp_file(self.tmpdir)
+        scandir = os.scandir
+
+        def broken_scandir(path):
+            if str(path).endswith("subdir"):
+                raise OSError(5, "Input/output error", str(path))
+            return scandir(path)
+
+        with mock.patch("os.scandir", broken_scandir):
+            self.assertEqual(self.exit_code_of_validate(), 4)
+        with mock.patch("pathlib.Path.open", side_effect=OSError(5, "Input/output error")):
+            self.assertEqual(self.exit_code_of_validate(), 4)
+
+    def test_an_entry_that_does_not_tell_what_it_is_exits_with_code_4(self):
+        create_stamp_file(self.tmpdir)
+        lstat = os.lstat
+
+        def broken_lstat(path, **options):
+            if str(path).endswith("a.txt"):
+                raise PermissionError(13, "Permission denied", str(path))
+            return lstat(path, **options)
+
+        with mock.patch("os.lstat", broken_lstat):
+            self.assertEqual(self.exit_code_of_validate(), 4)
+        entry = mock.Mock(is_dir=mock.Mock(side_effect=OSError(5, "Input/output error")))
+        entry.name = "subdir"
+        with mock.patch("os.scandir", return_value=contextlib.nullcontext([entry])):
+            self.assertEqual(self.exit_code_of_validate(), 4)
+
+    def test_a_directory_that_goes_away_exits_with_code_4(self):
+        create_stamp_file(self.tmpdir)
+        away = f"{self.tmpdir}-away"
+
+        def load_and_take_away(text):
+            os.rename(self.tmpdir, away)
+            return json.JSONDecoder().decode(text)
+
+        with mock.patch("json.loads", load_and_take_away):
+            self.assertEqual(self.exit_code_of_validate(), 4)
+        os.rename(away, self.tmpdir)
+
+    def test_a_stamp_that_cannot_be_reached_exits_with_code_4(self):
+        create_stamp_file(self.tmpdir)
+        with mock.patch("pathlib.Path.exists", side_effect=PermissionError(13, "Permission denied")):
+            self.assertEqual(self.exit_code_of_validate(), 4)
 
     def test_stamp_exists_exits_with_code_2(self):
         create_stamp_file(self.tmpdir)
