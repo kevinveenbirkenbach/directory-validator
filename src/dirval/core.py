@@ -60,7 +60,7 @@ def generate_directory_hash(directory_path: Union[str, Path]) -> str | int:
     sha_hash = hashlib.sha256()
 
     for rel_path in _iter_relative_paths(directory):
-        sha_hash.update(rel_path.encode("utf-8"))
+        sha_hash.update(os.fsencode(rel_path))
 
     print(f"Generated hash for directory: {directory}")
     return sha_hash.hexdigest()
@@ -94,38 +94,42 @@ def create_stamp_file(directory_path: Union[str, Path]) -> None:
     Create the stamp file in the directory root.
     Exits with code 2 if the stamp file already exists.
     Exits with code 3 if the target is missing or not a directory.
+    Exits with code 4 if an entry of the directory cannot be read.
     """
     directory = Path(directory_path)
 
-    if not directory.is_dir():
-        print("Directory does not exist or is not a directory.")
-        raise SystemExit(3)
+    try:
+        if not directory.is_dir():
+            print("Directory does not exist or is not a directory.")
+            raise SystemExit(3)
 
-    stamp_path = directory / STAMP_FILENAME
+        stamp_path = directory / STAMP_FILENAME
 
-    if stamp_path.exists():
-        print("Error: Stamp file already exists.")
-        raise SystemExit(2)
+        if stamp_path.exists():
+            print("Error: Stamp file already exists.")
+            raise SystemExit(2)
 
-    hash_value = generate_directory_hash(directory)
-    if hash_value == -1:
-        # Defensive: never write a broken stamp
-        raise SystemExit(3)
+        hash_value = generate_directory_hash(directory)
+        if hash_value == -1:
+            raise FileNotFoundError(f"{directory} went away")
 
-    data = StampData(
-        hash=str(hash_value),
-        content_hash=generate_content_hash(directory),
-        date=datetime.now().isoformat(),
-    )
+        data = StampData(
+            hash=str(hash_value),
+            content_hash=generate_content_hash(directory),
+            date=datetime.now().isoformat(),
+        )
 
-    stamp_path.write_text(json.dumps(asdict(data)))
+        stamp_path.write_text(json.dumps(asdict(data)))
+    except OSError as error:
+        print(f"Directory cannot be read: {error}")
+        raise SystemExit(4)
     print("Stamp file created.")
 
 
 def _read_stamp(stamp_path: Path) -> dict:
     try:
         stamp = json.loads(stamp_path.read_text())
-    except ValueError:
+    except (ValueError, RecursionError):
         stamp = None
     hashes = [stamp.get("hash"), stamp.get("content_hash", stamp.get("hash"))] if isinstance(stamp, dict) else [None]
     if not all(isinstance(value, str) and SHA256.fullmatch(value) for value in hashes):
