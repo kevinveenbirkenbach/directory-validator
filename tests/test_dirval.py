@@ -207,3 +207,28 @@ class TestDirectoryValidator(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             validate(file_path)
         self.assertEqual(cm.exception.code, 3)
+
+    def test_a_file_that_cannot_be_read_while_stamping_exits_with_code_4(self):
+        with mock.patch("pathlib.Path.open", side_effect=OSError(5, "Input/output error")):
+            with self.assertRaises(SystemExit) as cm:
+                create_stamp_file(self.tmpdir)
+        self.assertEqual(cm.exception.code, 4)
+
+    def test_a_directory_that_goes_away_while_stamping_exits_with_code_4(self):
+        with mock.patch("dirval.core.generate_directory_hash", return_value=-1):
+            with self.assertRaises(SystemExit) as cm:
+                create_stamp_file(self.tmpdir)
+        self.assertEqual(cm.exception.code, 4)
+
+    def test_a_deeply_nested_stamp_file_exits_with_code_3(self):
+        create_stamp_file(self.tmpdir)
+        with mock.patch("json.loads", side_effect=RecursionError("maximum recursion depth exceeded")):
+            self.assertEqual(self.exit_code_of_validate(), 3)
+
+    def test_a_non_utf8_entry_name_can_be_stamped_and_validated(self):
+        if os.name != "posix":
+            self.skipTest("non-UTF-8 byte filenames require POSIX")
+        with open(os.path.join(os.fsencode(self.tmpdir), b"bad-\xff.txt"), "wb") as f:
+            f.write(b"data\n")
+        create_stamp_file(self.tmpdir)
+        self.assertEqual(self.exit_code_of_validate(), 0)
