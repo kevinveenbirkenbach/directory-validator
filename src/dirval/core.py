@@ -5,20 +5,12 @@ import json
 import os
 import re
 import stat
-from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Union
 
 STAMP_FILENAME = "directory_stemp.json"
 SHA256 = re.compile(r"[0-9a-f]{64}")
-
-
-@dataclass(frozen=True)
-class StampData:
-    hash: str
-    content_hash: str
-    date: str
 
 
 def _iter_relative_paths(directory_path: Path) -> list[str]:
@@ -66,6 +58,17 @@ def generate_directory_hash(directory_path: Union[str, Path]) -> str | int:
     return sha_hash.hexdigest()
 
 
+def _names_hash(directory: Path) -> str:
+    """
+    Returns:
+      - hex digest of all relative paths, each closed by a null byte
+    """
+    total = hashlib.sha256()
+    for rel_path in _iter_relative_paths(directory):
+        total.update(os.fsencode(rel_path) + b"\0")
+    return total.hexdigest()
+
+
 def _entry_digest(path: Path) -> bytes:
     mode = os.lstat(path).st_mode
     if stat.S_ISLNK(mode):
@@ -89,9 +92,10 @@ def generate_content_hash(directory: Path) -> str:
     return total.hexdigest()
 
 
-def create_stamp_file(directory_path: Union[str, Path]) -> None:
+def create_stamp_file(directory_path: Union[str, Path], content: bool = False) -> None:
     """
     Create the stamp file in the directory root.
+    content: also cover what the files hold, which reads each of them now and at every validation.
     Exits with code 2 if the stamp file already exists.
     Exits with code 3 if the target is missing or not a directory.
     Exits with code 4 if an entry of the directory cannot be read.
@@ -105,7 +109,7 @@ def create_stamp_file(directory_path: Union[str, Path]) -> None:
 
         stamp_path = directory / STAMP_FILENAME
 
-        if stamp_path.exists():
+        if os.path.lexists(stamp_path):
             print("Error: Stamp file already exists.")
             raise SystemExit(2)
 
@@ -113,13 +117,12 @@ def create_stamp_file(directory_path: Union[str, Path]) -> None:
         if hash_value == -1:
             raise FileNotFoundError(f"{directory} went away")
 
-        data = StampData(
-            hash=str(hash_value),
-            content_hash=generate_content_hash(directory),
-            date=datetime.now().isoformat(),
-        )
+        # An earlier version reads "hash" alone and calls every other value a failed validation.
+        stamp = {"hash": hash_value, "names_hash": _names_hash(directory), "date": datetime.now().isoformat()}
+        if content:
+            stamp["content_hash"] = generate_content_hash(directory)
 
-        stamp_path.write_text(json.dumps(asdict(data)))
+        stamp_path.write_text(json.dumps(stamp))
     except OSError as error:
         print(f"Directory cannot be read: {error}")
         raise SystemExit(4)
@@ -131,21 +134,30 @@ def _read_stamp(stamp_path: Path) -> dict:
         stamp = json.loads(stamp_path.read_text())
     except (ValueError, RecursionError):
         stamp = None
-    hashes = [stamp.get("hash"), stamp.get("content_hash", stamp.get("hash"))] if isinstance(stamp, dict) else [None]
+    hashes = [None]
+    if isinstance(stamp, dict):
+        hashes = [stamp.get("hash"), *(stamp[key] for key in ("names_hash", "content_hash") if key in stamp)]
     if not all(isinstance(value, str) and SHA256.fullmatch(value) for value in hashes):
         print("Stamp file holds no stamp.")
         raise SystemExit(3)
     return stamp
 
 
-def _find_difference(directory: Path, stamp: dict) -> Optional[str]:
+def _find_difference(directory: Path, stamp: dict) -> Optional[tuple[int, str]]:
+    """
+    Returns:
+      - exit code and sentence of the first difference
+      - None if the directory matches the stamp
+    """
     current_hash = generate_directory_hash(directory)
     if current_hash == -1:
         raise FileNotFoundError(f"{directory} went away")
     if current_hash != stamp["hash"]:
-        return "The hash value does not match."
+        return 1, "The hash value does not match."
+    if "names_hash" in stamp and _names_hash(directory) != stamp["names_hash"]:
+        return 1, "The names do not match."
     if "content_hash" in stamp and generate_content_hash(directory) != stamp["content_hash"]:
-        return "The content does not match."
+        return 5, "The content does not match."
     return None
 
 
@@ -154,9 +166,10 @@ def validate(directory_path: Union[str, Path]) -> None:
     Validate the directory stamp.
     Exits with:
       - 0 if valid
-      - 1 if invalid
+      - 1 if files, subdirectories or links were added, removed or renamed
       - 3 if directory is missing/not a directory, or stamp file not found or not readable as a stamp
       - 4 if an entry of the directory cannot be read
+      - 5 if all names match and the content of a file or the target of a link differs
     """
     directory = Path(directory_path)
 
@@ -177,8 +190,9 @@ def validate(directory_path: Union[str, Path]) -> None:
         raise SystemExit(4)
 
     if difference:
-        print(f"Validation failed. {difference}")
-        raise SystemExit(1)
+        code, sentence = difference
+        print(f"Validation failed. {sentence}")
+        raise SystemExit(code)
 
     print("Validation successful. The hash value matches.")
     raise SystemExit(0)

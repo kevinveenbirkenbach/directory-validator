@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from dirval import cli
 from dirval.core import (
     generate_directory_hash,
     create_stamp_file,
@@ -72,31 +73,67 @@ class TestDirectoryValidator(unittest.TestCase):
         with open(os.path.join(self.tmpdir, STAMP_FILENAME), "w") as f:
             f.write(text)
 
-    def test_validation_fails_when_a_file_was_emptied(self):
-        create_stamp_file(self.tmpdir)
+    def test_a_file_that_was_emptied_exits_with_code_5(self):
+        create_stamp_file(self.tmpdir, content=True)
         open(os.path.join(self.tmpdir, "a.txt"), "w").close()
+        self.assertEqual(self.exit_code_of_validate(), 5)
+
+    def test_a_missing_file_beside_changed_content_exits_with_code_1(self):
+        create_stamp_file(self.tmpdir, content=True)
+        open(os.path.join(self.tmpdir, "a.txt"), "w").close()
+        os.remove(os.path.join(self.tmpdir, "subdir", "b.txt"))
         self.assertEqual(self.exit_code_of_validate(), 1)
 
-    def test_validation_fails_when_a_link_points_elsewhere(self):
+    def test_a_link_that_points_elsewhere_exits_with_code_5(self):
         link = os.path.join(self.tmpdir, "link")
         os.symlink("a.txt", link)
-        create_stamp_file(self.tmpdir)
+        create_stamp_file(self.tmpdir, content=True)
         self.assertEqual(self.exit_code_of_validate(), 0)
         os.remove(link)
         os.symlink("subdir", link)
-        self.assertEqual(self.exit_code_of_validate(), 1)
+        self.assertEqual(self.exit_code_of_validate(), 5)
 
     def test_a_dangling_link_and_a_pipe_can_be_stamped(self):
         os.symlink("nowhere", os.path.join(self.tmpdir, "dangling"))
         os.mkfifo(os.path.join(self.tmpdir, "pipe"))
-        create_stamp_file(self.tmpdir)
+        create_stamp_file(self.tmpdir, content=True)
         self.assertEqual(self.exit_code_of_validate(), 0)
 
-    def test_a_stamp_without_content_hash_covers_the_names_only(self):
-        create_stamp_file(self.tmpdir)
-        self.write_stamp(json.dumps({"hash": generate_directory_hash(self.tmpdir), "date": "2026-01-16"}))
+    def test_a_plain_stamp_reads_no_content_now_or_at_the_validation(self):
         with mock.patch("dirval.core.generate_content_hash", side_effect=AssertionError("content was read")):
+            create_stamp_file(self.tmpdir)
             self.assertEqual(self.exit_code_of_validate(), 0)
+
+    def test_the_command_line_stamps_the_content_only_on_request(self):
+        for option, code in (("--stamp", 0), ("--stamp-content", 5)):
+            with self.subTest(option):
+                with mock.patch("sys.argv", ["dirval", self.tmpdir, option]):
+                    cli.main()
+                with open(os.path.join(self.tmpdir, "a.txt"), "a") as f:
+                    f.write("more\n")
+                self.assertEqual(self.exit_code_of_validate(), code)
+                os.remove(os.path.join(self.tmpdir, STAMP_FILENAME))
+
+    def test_names_that_only_differ_in_where_one_ends_exit_with_code_1(self):
+        for name in ("ab", "c"):
+            open(os.path.join(self.tmpdir, name), "w").close()
+        create_stamp_file(self.tmpdir)
+        self.assertEqual(self.exit_code_of_validate(), 0)
+        os.rename(os.path.join(self.tmpdir, "ab"), os.path.join(self.tmpdir, "a"))
+        os.rename(os.path.join(self.tmpdir, "c"), os.path.join(self.tmpdir, "bc"))
+        self.assertEqual(self.exit_code_of_validate(), 1)
+
+    def test_a_stamp_of_an_earlier_version_stays_valid(self):
+        self.write_stamp(json.dumps({"hash": generate_directory_hash(self.tmpdir), "date": "2026-01-16"}))
+        self.assertEqual(self.exit_code_of_validate(), 0)
+
+    def test_a_link_in_the_place_of_the_stamp_exits_with_code_2(self):
+        target = os.path.join(self.tmpdir, "subdir", "target")
+        os.symlink(target, os.path.join(self.tmpdir, STAMP_FILENAME))
+        with self.assertRaises(SystemExit) as cm:
+            create_stamp_file(self.tmpdir)
+        self.assertEqual(cm.exception.code, 2)
+        self.assertFalse(os.path.exists(target))
 
     def test_the_entry_hash_still_covers_the_sorted_names(self):
         create_stamp_file(self.tmpdir)
@@ -115,7 +152,7 @@ class TestDirectoryValidator(unittest.TestCase):
                 self.assertEqual(self.exit_code_of_validate(), 3)
 
     def test_a_directory_that_cannot_be_read_exits_with_code_4(self):
-        create_stamp_file(self.tmpdir)
+        create_stamp_file(self.tmpdir, content=True)
         scandir = os.scandir
 
         def broken_scandir(path):
@@ -129,7 +166,7 @@ class TestDirectoryValidator(unittest.TestCase):
             self.assertEqual(self.exit_code_of_validate(), 4)
 
     def test_an_entry_that_does_not_tell_what_it_is_exits_with_code_4(self):
-        create_stamp_file(self.tmpdir)
+        create_stamp_file(self.tmpdir, content=True)
         lstat = os.lstat
 
         def broken_lstat(path, **options):
@@ -211,7 +248,7 @@ class TestDirectoryValidator(unittest.TestCase):
     def test_a_file_that_cannot_be_read_while_stamping_exits_with_code_4(self):
         with mock.patch("pathlib.Path.open", side_effect=OSError(5, "Input/output error")):
             with self.assertRaises(SystemExit) as cm:
-                create_stamp_file(self.tmpdir)
+                create_stamp_file(self.tmpdir, content=True)
         self.assertEqual(cm.exception.code, 4)
 
     def test_a_directory_that_goes_away_while_stamping_exits_with_code_4(self):

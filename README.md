@@ -10,12 +10,12 @@
 [![PyPI version](https://img.shields.io/pypi/v/dirval.svg)](https://pypi.org/project/dirval/)
 [![Python versions](https://img.shields.io/pypi/pyversions/dirval.svg)](https://pypi.org/project/dirval/)
 
-Directory Validator is a Python utility that creates and verifies a unique hash stamp for a directory. This stamp, saved as a JSON file, represents the directory’s structure (relative paths, excluding the stamp file itself) and the contents of its files and links, allowing you to detect changes in the directory.
+Directory Validator is a Python utility that creates and verifies a unique hash stamp for a directory. This stamp, saved as a JSON file, represents the directory’s structure (relative paths, excluding the stamp file itself) and, on request, the contents of its files and links, allowing you to detect changes in the directory.
 
 ## 🛠 Features
 
 - **Stamp Creation:** Generate a deterministic SHA-256 hash from all relative paths (files and subdirectories).
-- **Content Hash:** Store a second SHA-256 hash over the contents of all files and the targets of all links.
+- **Content Hash:** With `--stamp-content`, store a second SHA-256 hash over the contents of all files and the targets of all links.
 - **Validation:** Recalculate the hashes to determine if any files or directories have changed.
 - **Exclusion Handling:** Automatically ignores the stamp file (`directory_stemp.json`) in the directory root.
 - **Simple CLI Interface:** Easily create or validate stamps via command-line options.
@@ -61,6 +61,14 @@ Example:
 dirval ./my-folder --stamp
 ```
 
+Such a stamp covers the names only. To cover the contents too, use:
+
+```bash
+dirval ./my-folder --stamp-content
+```
+
+This reads every file once, and so does each later validation of that stamp.
+
 ### Validate a Directory
 
 Compare the current directory state against the stored stamp to check for any modifications.
@@ -78,9 +86,10 @@ dirval ./my-folder --validate
 Exit codes:
 
 * `0` → directory matches the stored stamp
-* `1` → directory has changed
+* `1` → files, subdirectories or links were added, removed or renamed
 * `3` → directory or stamp file not found, or the stamp file holds no stamp
 * `4` → a file or a subdirectory cannot be read
+* `5` → all names match, but the content of a file or the target of a link has changed
 
 ## 📖 How It Works
 
@@ -88,9 +97,9 @@ Exit codes:
 * The stamp file (`directory_stemp.json`) in the directory root is ignored automatically.
 * All collected relative paths are sorted deterministically.
 * A cumulative SHA-256 hash is generated from those paths.
-* `hash`, `content_hash` and a timestamp are stored in `directory_stemp.json`. `content_hash` covers every path together with the content of the file or the target of the link.
-* During validation, `hash` is recalculated and compared first, then `content_hash`. A stamp of an earlier version has no `content_hash`: it covers the paths only and stays valid.
-* Creating a stamp and validating one with `content_hash` read every file once, so both take longer the larger the directory is.
+* `hash`, `names_hash` and a timestamp are stored in `directory_stemp.json`. `names_hash` is the stricter hash of the names; `hash` keeps the stamp readable for earlier versions.
+* `--stamp-content` adds `content_hash`, which covers every path together with the content of the file or the target of the link.
+* During validation, `hash` is recalculated and compared first, then `names_hash` and `content_hash` if the stamp has them. A stamp of an earlier version stays valid.
 
 ## 🧑‍💻 Author
 
