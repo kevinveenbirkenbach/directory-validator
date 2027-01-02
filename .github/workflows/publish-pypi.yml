@@ -9,8 +9,30 @@ permissions:
   contents: read
 
 jobs:
-  publish:
+  decide:
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - name: Checkout default branch and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether the tested commit is a release
+        id: release
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: bash .github/scripts/release.sh "$COMMIT"
+
+  publish:
+    needs: decide
+    concurrency:
+      group: publish-to-pypi
+      cancel-in-progress: false
+    if: ${{ needs.decide.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -19,45 +41,11 @@ jobs:
       name: pypi
       url: https://pypi.org/p/dirval
     steps:
-      - name: Checkout workflow_run commit and tags
+      - name: Checkout workflow_run commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha }}
-
-      - name: Fetch tags
-        run: |
-          set -euo pipefail
-          git fetch --tags --force
-
-      - name: Ensure this commit is tagged stable
-        run: |
-          set -euo pipefail
-          if ! git rev-parse -q --verify stable >/dev/null; then
-            echo "stable tag not found -> skipping."
-            exit 1
-          fi
-          # Peel tags to the underlying commit (handles annotated tags)
-          stable_commit="$(git rev-parse stable^{commit})"
-          head_commit="$(git rev-parse HEAD)"
-
-          if [[ "$stable_commit" != "$head_commit" ]]; then
-            echo "Not a stable commit -> skipping."
-            exit 1
-          fi
-
-      - name: Ensure a release tag vX.Y.Z exists on this commit (no prerelease)
-        run: |
-          set -euo pipefail
-          # list tags on this commit that look like v1.2.3 (no -rc1 etc.)
-          tags="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)"
-          if [[ -z "$tags" ]]; then
-            echo "No stable version tag (vX.Y.Z) on this commit -> refusing to publish."
-            exit 1
-          fi
-          echo "Version tags on HEAD:"
-          echo "$tags"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -69,5 +57,10 @@ jobs:
           python -m pip install --upgrade build
           python -m build
 
+      - name: Ask PyPI whether it holds these files already
+        id: uploaded
+        run: python .github/scripts/uploaded.py https://pypi.org/pypi dist
+
       - name: Publish to PyPI
+        if: ${{ steps.uploaded.outputs.publish == 'true' }}
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
